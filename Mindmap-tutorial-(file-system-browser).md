@@ -131,8 +131,134 @@ this directory node will accept "name" as an attribute, and rendered as a tag, t
   end
 ```
 
-now refresh, you should see a node in the page that holds "hello" in it in a black rectangle, lets change the directory node to take a path and get everything it in it, and return other nodes of directories.
+now refresh, you should see a node in the page that holds "hello" in it in a black rectangle, lets change the directory node to take a path and get everything it in it, and return other nodes of directories, we'll have to change the name to return the basename from the path that way the tag will show only the directory name not the full path
 
 ```ruby
+class DirectoryNode
+  include Mindmap::Node
 
+  attr_accessor :path
+
+  def name
+    File.basename(path)
+  end
+
+  def children
+    Dir
+      .entries(path)
+      .select { |file| File.directory?(File.expand_path(file, path)) }
+      .map { |file| DirectoryNode.new(path: File.expand_path(file, path)) }
+  end
+
+  def children_title
+    path
+  end
+
+  def view
+    :tag
+  end
+end
 ```
+
+also we implemented the children_title method to return the path.
+
+the root node should be changed to return the root directory as a first child as follows
+
+```ruby
+class RootNode
+  include Mindmap::Node
+
+  def children
+    [DirectoryNode.new(path: '/')]
+  end
+end
+```
+
+now you'll see that the page shows the root node child `/` then when you open it it'll show you only directories, and you can open any directory as it's an instance of the `DirectoryNode` and any time you open any one of them the path attribute will be passed to create a new instance and render it's children, but you'll notice that the same directory and the parent are present, so lets ignore them
+
+```ruby
+  def children
+    Dir
+      .entries(path)
+      .reject { |file| ['.', '..'].include?(file) }
+      .select { |file| File.directory?(File.expand_path(file, path)) }
+      .map { |file| DirectoryNode.new(path: File.expand_path(file, path)) }
+  end
+```
+
+we just rejected the '.' an '..' that is included when you get the `entries` of a directory.
+
+
+now we need to also render the files, as files are exactly the same as the directories but without children lets copy the `directory_node.rb` to `file_node.rb` and remove the children method and children_title along with it as it won't be needed anymore.
+
+```ruby
+class FileNode
+  include Mindmap::Node
+
+  attr_accessor :path
+
+  def name
+    File.basename(path)
+  end
+
+  def view
+    :tag
+  end
+end
+```
+
+alone it's of no use, we'll have to link it with another node, so lets change the directory node children method to return an instance of the file node if a child is a file and a directory node if it's a directory.
+
+```ruby
+  def children
+    Dir
+      .entries(path)
+      .reject { |file| ['.', '..'].include?(file) }
+      .map do |file|
+        fpath = File.expand_path(file, path)
+        File.directory?(fpath) ? DirectoryNode.new(path: fpath) : FileNode.new(path: fpath)
+      end
+  end
+```
+
+so the method now doesn't select only the directories, and depending on the file path type it creates another node of that type, when you refresh the page now it'll show you directories with a button to open it and files as tags without that button as the tag view doesn't show the button if the node didn't define the children method.
+
+now we have our file system browser, but if you wish we can have another view for the file that shows file size, so in that case we won't use the mindmap tag view, but we'll have a view file for the FileNode, so in `views/file_node.html.erb` we'll have the following content
+
+```erb
+<div class="content is-inline-block">
+  <div class="tags has-addons">
+
+    <span class="tag is-dark is-medium">
+      <%= name %>
+    </span>
+
+    <span class="tag is-info is-medium">
+      <%= size %>
+    </span>
+
+  </div>
+</div>
+```
+
+what we created is another version of the tag view that prints the size beside the file name, now the FileNode needs to have the `size` method, and the `view` method isn't needed anymore as we defined a view specific to the file node.
+
+```ruby
+class FileNode
+  include Mindmap::Node
+  include ActiveSupport::NumberHelper
+
+  attr_accessor :path
+
+  def name
+    File.basename(path)
+  end
+
+  def size
+    number_to_human_size File.size(path)
+  rescue
+    0
+  end
+end
+```
+
